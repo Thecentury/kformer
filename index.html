@@ -18,13 +18,14 @@ p{font-size:clamp(14px,3vh,19px);line-height:1.55;margin:10px 0}
 #levels button{padding:7px 14px;margin:4px}
 #levels button:disabled{opacity:.45}
 </style>
-<canvas aria-label="Белоснежка. Стрелки или A и D — идти, пробел — прыгать, Shift — колдовать, Escape — пауза."></canvas>
+<canvas aria-label="Белоснежка. Стрелки влево и вправо — идти, пробел — прыгать, стрелка вниз — колдовать."></canvas>
 <div id="menu" hidden><section>
 <h1>Белоснежка и звёздная палочка</h1>
 <p id="tip"></p>
 <div id="levels"></div>
-<p>← → или A D — идти · Пробел или ↑ — прыгать<br>Shift или F — колдовать · Esc — пауза</p>
+<p>← → — идти · Пробел или ↑ — прыгать<br>↓ — колдовать · Ⅱ — пауза</p>
 <p>Удерживай кнопку, чтобы повторять действие.<br>Подойди к грустному скорпиону, чтобы вылечить его.</p>
+<button id="rate"></button>
 <button id="go">Продолжить</button>
 </section></div>
 <script src="art.js"></script><script src="game.js"></script>

@@ -1,12 +1,24 @@
-const names=['Зачарованный лес','Хрустальный подвал','Снежные вершины','Дворец полумесяца']
+const names=['Зачарованный лес','Тайное подземелье','Снежные вершины','Дворец полумесяца']
 const menu=document.querySelector('#menu'),go=document.querySelector('#go')
 let p,lands,items,shots,dust,water,finish,win,notice,ttl,score=0,unlocked=0,paused=false,sound=true,voiceTime=0,ac,touch=matchMedia('(pointer:coarse)').matches
 try{unlocked=Math.min(3,Number(localStorage.getItem('kira.unlocked'))||0)}catch{}
+const rateButton=document.querySelector('#rate')
+let smooth=false
+try{smooth=localStorage.getItem('kira.smooth')==='yes'}catch{}
+function showRate(){
+ rateButton.textContent=smooth?'Плавно · 60 кадров/с':'Экономно · 30 кадров/с'
+}
+showRate()
+rateButton.onclick=()=>{
+ smooth=!smooth
+ try{localStorage.setItem('kira.smooth',smooth?'yes':'no')}catch{}
+ showRate();resize()
+}
 const keys=new Set(), fingers=new Map()
 function resize(){
  let ratio=innerWidth/innerHeight
  H=max(720,1000/ratio);W=H*ratio
- let d=min(2,devicePixelRatio)*innerHeight/H
+ let d=min(devicePixelRatio*innerHeight/H,smooth?1.35:1,Math.sqrt((smooth?1500000:1100000)/(W*H)))
  canvas.width=round(W*d);canvas.height=round(H*d)
  c.setTransform(d,0,0,d,0,0);c.lineJoin=c.lineCap='round';if(paused&&p)draw()
 }
@@ -21,7 +33,65 @@ function chime(notes,v=.09,len=.18){
 function tell(msg,d=3){notice=msg;ttl=d}
 function burst(x,y,n=14,colors=['#fff978','#ff87ab','#fff','#62ffec']){
  for(let i=0;i<n;i++)dust.push({x,y,v:(Math.random()-.5)*310,u:-Math.random()*290-35,r:4+Math.random()*8,f:colors[i%colors.length],life:.55+Math.random()*.55})}
+const routes=[
+ ['swim','help','weapon','enemy','spring','apple','door','spikes','sword','enemy','pool','balloon','enemy'],
+ ['arm','rescue','weapon','enemy','door','jump','spikes','sword','enemy','bats','spring','door','enemy'],
+ ['shout','snow','weapon','enemy','jump','help','spring','snow','sword','door','snowman','spikes','enemy'],
+ ['rug','sentry','weapon','pool','apple','door','help','sword','sentry','crown','spikes','door','sentry']
+]
+const jokes={
+ swim:'Я умею плавать! Ой, я суп!',
+ balloon:'Я же просила один шарик!',
+ arm:'Ой! Моя рука ушла гулять!',
+ bats:'Мышки, вы куда меня несёте?!',
+ shout:'Ау-у-у! Ой, лавина!',
+ snowman:'Кажется, я теперь нос!',
+ rug:'Ковёр, где у тебя тормоза?',
+ crown:'Я королева пюре!'
+}
+let dino,missingArm=false
+function speak(text,pitch=1.28){
+ if(!sound||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return
+ const synth=window.speechSynthesis
+ const voices=synth.getVoices(),ru=voices.find(v=>/^ru\b/i.test(v.lang))
+ if(voices.length&&!ru)return
+ const line=new SpeechSynthesisUtterance(text)
+ if(ru)line.voice=ru
+ line.lang='ru-RU';line.pitch=pitch
+ synth.cancel();synth.speak(line)
+}
+function hostile(o){return !o.gone&&!o.good&&(o.kind==='guard'||o.kind==='scorpion')}
+function updateDino(dt){
+ const d=dino
+ d.cool-=dt
+ if(d.target&&!hostile(d.target))d.target=null
+ if(!d.target&&d.cool<=0){
+ const foe=items.find(o=>hostile(o)&&o.x>p.x+95&&o.x<p.x+475)
+ if(foe&&!foe.solo&&!items.some(o=>o.kind==='door'&&!o.gone&&o.x>p.x&&o.x<foe.x))d.target=foe
+ }
+ const prey=d.target
+ const dx=(prey?prey.x:p.x-86)-d.x,dy=(prey?prey.y:p.y)-d.y
+ const distance=Math.hypot(dx,dy)
+ const step=min(1,(prey?526:320)*dt/max(1,distance))
+ d.x+=dx*step;d.y+=dy*step
+ if(prey&&distance<44){
+ hit(prey,2);d.cool=12;d.target=null;d.bounce=.55
+ burst(d.x,d.y-30,10,['#63ffd3','#fff89a']);chime([294,440,588])
+ }
+ d.bounce=max(0,d.bounce-dt)
+ if(!prey&&distance>670){d.x=p.x-86;d.y=p.y}
+}
+function startJoke(o){
+ o.when=t
+ if(o.act==='arm')missingArm=true
+ tell(jokes[o.act],3.2);speak(jokes[o.act],1.53);voiceTime=t+3.3
+ burst(o.x,o.y-70);chime([494,370,659],.065,.13)
+}
+
 function stage(l){
+ scenery=null;missingArm=l>1;voiceTime=0
+ dino={x:160,y:540,cool:0,bounce:0,target:null}
+
  L=l;P=palettes[l];unlocked=max(unlocked,l);try{localStorage.setItem('kira.unlocked',unlocked)}catch{}
  cam=win=ttl=0;lands=[];items=[];shots=[];dust=[];water=[]
  p={x:246,y:540,v:0,u:0,dir:1,floor:true,coyote:.12,inv:0,hp:3,swing:0,cd:0,weapon:0,save:246,wet:false}
@@ -39,14 +109,13 @@ function stage(l){
  if(l===3){add('guard',975,540,{hp:1});add('door',1380,540,{hp:3});gems(1120,465,3)}
  }
  let rand=seed(45+l),x=1680,y=505
- const events=['help','jump','spikes','friend','enemy','weapon','door','enemy','pool','spikes','help','enemy','friend','jump','door','weapon','enemy','pool','help','spikes','door','enemy','jump','pool']
- // Each world mixes in a different challenge between story encounters.
- const theme=['spring','rescue','snow','sentry'][l]
- events.splice(18,0,theme,'spring','pool')
- events.splice(10,0,'spring',theme)
- events.splice(3,0,theme)
+ const events=routes[l]
  for(let j=0;j<events.length;j++){
  let e=events[j],w=800+round(rand()*200)
+ if(e==='swim'){
+ add('friend',x-60,540,{act:e})
+ water.push([x,x+278]);gems(x+67,408,3);x+=278
+ }
  if(e==='pool'||e==='jump'){
  let gap=e==='pool'?300:132
  water.push([x,x+gap]);if(e==='pool'){land(x+54,y-100,183,true);gems(x+90,y-158,3,55)}
@@ -63,18 +132,16 @@ function stage(l){
  gems(x+383,y-278,4,50)
  add('potion',x+544,y-269)
  }
- if(e==='weapon')add(e,x+290,y-52,{id:j<10?1:2})
+ if(e==='weapon'||e==='sword')add('weapon',x+290,y-52,{id:e==='weapon'?1:2})
  if(e==='spikes')add(e,x+385,y)
  if(e==='door')add(e,x+440,y,{hp:3})
- if(e==='friend')add('friend',x+355,y,{msg:[
- 'Морковка пошла купаться!','Морковка потеряла руку!','Тише, Морковка! Лавина!','Морковка заблудилась!'
- ][l]})
- if(e==='enemy'||e==='help')add(e==='enemy'&&l===3?'guard':'scorpion',x+420,y,{good:e==='help',hp:j<5?1:2})
+ if(jokes[e]&&e!=='swim')add('friend',x+355,y,{act:e})
+ if(e==='enemy'||e==='help')add(e==='enemy'&&l===3?'guard':'scorpion',x+420,y,{good:e==='help',solo:j>=8&&j<12,hp:j<5?1:2})
  if(j%3===2)add('potion',x+w-115,y-51)
- if((j%2===0&&e!=='spring'&&e!=='rescue')||e==='spikes'){
+ if((!jokes[e]&&j%2===0&&e!=='spring'&&e!=='rescue')||e==='spikes'){
  land(x+265,y-120,246,true);gems(x+307,y-166,4,53)}
  gems(x+68,y-63,3);gems(x+w-319,y-70,3)
- if(j===4||j===17)add('apple',x+w-75,y-28)
+ if(e==='apple')add('apple',x+359,y-28)
  x+=w}
  land(x,520,1150);finish=x+656;add('gate',finish,520);gems(x+90,440,6,78)
  items.sort((a,b)=>a.x-b.x)
@@ -82,6 +149,7 @@ function stage(l){
 function pause(value,done=false){
  paused=value;menu.hidden=!value;keys.clear();fingers.clear()
  if(!value)return
+ window.speechSynthesis?.cancel()
  document.querySelector('#tip').textContent=done?'Победа! Друзья спасены!  ♦ '+score:'Пауза  ·  '+names[L]
  let levels=document.querySelector('#levels');levels.replaceChildren()
  names.forEach((name,i)=>{let b=document.createElement('button');b.textContent=(i+1)+' · '+name;b.disabled=i>unlocked
@@ -117,8 +185,8 @@ function damage(){
  p.hp--;p.inv=2.2;p.u=-335;p.floor=false;chime([260,170]);burst(p.x,p.y-40,9,['#ffa4bd','#fff'])
  if(!p.hp){p.x=p.save;p.y=315;p.u=0;p.hp=3;cam=max(0,p.x-W*.32);tell('Попробуем ещё раз!')}
 }
-function hit(o){
- o.hp-=p.weapon===2?2:1
+function hit(o,power=p.weapon===2?2:1){
+ o.hp-=power
  if(o.hp<=0){o.gone=true;burst(o.x,o.y-45,24);chime([492,659,784])}
  else {o.flash=.18;burst(o.x,o.y-46,7);chime([340])}}
 function update(dt){
@@ -139,7 +207,7 @@ function update(dt){
  shots.push({x:p.x+p.dir*26,y:p.y-43,v:p.dir*543,life:.74+p.weapon*.22})
  chime([780,990],.046,.13)
  if(t>voiceTime&&items.some(o=>!o.gone&&!o.good&&['scorpion','guard','door','snow'].includes(o.kind)&&abs(o.x-p.x)<405)){voiceTime=t+2.6;tell('Получай!',.83)
- if(sound&&window.speechSynthesis&&!speechSynthesis.speaking){let a=new SpeechSynthesisUtterance('Получай!');a.lang='ru-RU';a.pitch=1.38;speechSynthesis.speak(a)}}}
+ speak('Получай!')}}
  let prev=p.y,prevX=p.x
  p.x=max(30,p.x+p.v*dt);p.u+=1310*dt;p.y+=p.u*dt;p.floor=false
  for(let g of lands)if(p.x>g.x-10&&p.x<g.x+g.w+10&&prev<=g.y&&p.y>=g.y){
@@ -155,10 +223,12 @@ function update(dt){
  if(wet&&ttl<0)tell(touch?'Нажми ↑, чтобы выпрыгнуть':'Пробел — выпрыгнуть',1.3)
  if(wet){p.y=592;p.floor=true;p.u=0}
  if(wet!==p.wet){burst(p.x,581,21,['#e7ffff','#88faff','#fff']);chime([365,656,880],.06,.08);p.wet=wet}
+ updateDino(dt)
  for(let a of shots){a.x+=a.v*dt;a.life-=dt}
  for(let o of items){
  if(o.gone||abs(o.x-p.x)>1200)continue
  let dx=abs(o.x-p.x),dy=p.y-o.y,foe=o.kind==='guard'||o.kind==='scorpion'&&!o.good
+ if(o.kind==='friend'&&o.when===undefined&&dx<255)startJoke(o)
  if(o.kind==='spring'&&dx<36&&dy===0&&p.floor){p.u=-851;p.floor=false;p.coyote=0;burst(o.x,o.y);chime([392,523,784,1046])}
  if(o.kind==='snow'){
  o.x=o.start+sin(t*1.9)*204
@@ -170,7 +240,7 @@ function update(dt){
  for(let a of shots)if(a.life>0&&abs(a.x-o.x)<40&&a.y<o.y+15&&a.y>o.y-(foe?80:201)){a.life=0;hit(o);if(o.gone)break}
  if(o.gone)continue
  if(foe&&dx<43&&dy>-44&&dy<85)damage()
- if(!foe&&dx<=45){p.x=o.x+(prevX<o.x?-45:45);if(ttl<0)tell(touch?'Нажми на звезду!':'Колдуй! Зажми Shift',1)}
+ if(!foe&&dx<=45){p.x=o.x+(prevX<o.x?-45:45);if(ttl<0)tell(touch?'Нажми на звезду!':'Колдуй! Зажми ↓',1)}
  }
  if(o.kind==='spikes'&&dx<46&&dy>-27&&dy<54)damage()
  if(dx>48)continue
@@ -181,7 +251,7 @@ function update(dt){
  chime([790+score%4*99,1320],.06,.12)}
  else if(o.kind==='weapon'){p.weapon=o.id;tell(o.id===1?'Изумрудный жезл!':'Ледяной меч!');chime([523,784,1046,1318])}
  else if(o.kind==='apple'){tell('Яблоко королевы? Нет, спасибо!');chime([330,392])}
- else if(o.kind==='friend'){if(!o.met){o.met=true;tell(o.msg);burst(o.x,o.y-80)}continue}
+
  else continue
  o.gone=true;burst(o.x,o.y,10)}
  shots=shots.filter(a=>a.life>0)
@@ -200,11 +270,7 @@ function object(o){
  if(k==='apple'){oval(0,0,16,16,'#f94768',ink);oval(7,-17,9,4,'#86d847',ink,2,-.55)}
  if(k==='weapon'){star(0,0,48,'#fff99a88',9,null,t);wand(-6,21,o.id,.3)}
  }
- if(k==='friend'){
- if(o.met&&L===0){c.translate(20*sin(t*4),-55*abs(sin(t*4)))}
- if(o.met&&L===2)for(let i=0;i<6;i++)oval(50+i*23,(t*250+i*62)%340-357,21,21,'#fdfeff','#b3def4')
- buddy(0,0,true)
- }
+ if(k==='friend')carrotScene(o)
  if(k==='spring'){
  box(-14,-14,28,14,4,'#fff5cd',ink)
  oval(0,-16,34,13,'#fa6385',ink,3);path('M-10 -13L0 -22L10 -13',null,'white',5)}
@@ -248,7 +314,7 @@ function hud(){
  function key(x,w,s){box(x,-16,w,34,8,'#ccb4b8');box(x,-18,w,33,8,'#fff5df');label(s,x+w/2,0,18)}
  key(-298,36,'←');key(-255,36,'→');label('Идти',-181,0,18,'#fff4dc')
  key(-113,94,'Пробел');label('Прыжок',32,0,18,'#fff4dc')
- key(117,72,'Shift');label('Магия',243,0,18,'#fff4dc');end()}
+ key(117,72,'↓');label('Магия',243,0,18,'#fff4dc');end()}
  if(p.x>450){
  let d=min(1,(p.x-450)/(finish-450))
  box(W/2-118,85,236,8,4,'#57476688')
@@ -259,12 +325,18 @@ function hud(){
 function draw(){
  let offset=(H-720)*.58
  at(0,offset);sky()
- at(-cam,0)
- for(let g of lands)if(g.x<cam+W+30&&g.x+g.w>cam-30)ground(g)
- for(let o of items)if(!o.gone&&o.x>cam-90&&o.x<cam+W+90){c.globalAlpha=o.flash>0?.55:1;object(o);c.globalAlpha=1}
+ at(-round(cam),0)
+ for(let g of lands){
+ if(g.x<cam+W+50&&g.x+g.w>cam-50)ground(g)
+ else if(g.image&&(g.x>cam+W+500||g.x+g.w<cam-500))g.image=null
+ }
+ for(let o of items)if(!o.gone&&o.x>cam-320&&o.x<cam+W+220){c.globalAlpha=o.flash>0?.55:1;object(o);c.globalAlpha=1}
  oval(p.x,p.y,31,6,'#41273d38')
  if(p.inv<=0||sin(t*30)>-.3)girl(p)
- buddy(p.x-86,p.y+min(0,sin(t*7)*6))
+ let hop=dino.target?abs(sin(t*10))*21:sin(dino.bounce/.55*Math.PI)*84
+ at(dino.x,dino.y-hop,dino.bounce>0?-1:1,1)
+ if(dino.target)for(let i=1;i<=3;i++)star(-33-12*i,-14+sin(t*12+i)*6,10-i*2,'#fff99b')
+ buddy(0,0);end()
  for(let a of shots){star(a.x,a.y,22,['#fff475','#36ffca','#a8f3ff'][p.weapon],5,'white',t*7);star(a.x-24*Math.sign(a.v),a.y,9)}
  for(let [x,b] of water)if(b>cam&&x<cam+W){
  box(x,568,b-x,H,0,grad(565,131,'#8efff3dc','#34bbdf','#2868ac'))
@@ -273,9 +345,13 @@ function draw(){
  for(let a of dust)star(a.x,a.y,a.r*min(1,a.life*3),a.f,4,null,a.life*4)
  end();end();hud()
 }
-let last=0
+let last=0,lastPaint=-Infinity
 function frame(ms){
  let dt=min(.08,(ms-last)/1000);last=ms
- if(!paused){while(dt>0&&!paused){let s=min(dt,1/90);update(s);dt-=s}draw()}
+ if(!paused){
+ while(dt>0&&!paused){let s=min(dt,1/90);update(s);dt-=s}
+ const active=p.v||!p.floor||p.swing>0||dino.target||win||dust.length||shots.length||abs(cam-max(0,p.x-min(W*.31,490)))>1
+ if(ms-lastPaint>=1000/(active?(smooth?60:30):15)-1){draw();lastPaint=ms}
+ }
  requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
