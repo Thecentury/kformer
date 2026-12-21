@@ -35,6 +35,30 @@ function playtest(){
  bufferAction('hit')
  tick()
  assert(p.u<0&&shots.length===1)
+
+ // Double-jump fairy flutter in mid-air
+ tick(24)
+ assert(!p.floor&&p.jumps===1)
+ bufferAction('jump')
+ tick()
+ assert(p.u<-500&&p.flutter>0&&p.jumps===0)
+
+ // Distinct weapon magic patterns + Starlight rainbow triple shot
+ stage(0)
+ keys.clear()
+ p.weapon=1;p.cd=0;bufferAction('hit');tick()
+ assert.equal(shots.length,2)
+ assert(shots.every(s=>s.emerald&&s.wave))
+ shots=[]
+ p.weapon=2;p.cd=0;bufferAction('hit');tick()
+ assert.equal(shots.length,1)
+ assert(shots[0].chill&&shots[0].pierce)
+ shots=[]
+ p.star=6;p.cd=0;bufferAction('hit');tick()
+ assert.equal(shots.length,3)
+ assert(shots.every(s=>s.rainbow))
+
+ // Level 0: orchard apple, mushroom pad, updraft, blossom, starRing
  stage(0)
  const apple=find('apple')
  Object.assign(p,{x:apple.x,y:apple.y+28})
@@ -43,6 +67,31 @@ function playtest(){
  reload()
  assert.equal(orchardTime,apple.when)
 
+ const pad=find('mushroomPad')
+ Object.assign(p,{x:pad.x,y:pad.y-2,u:50,floor:false})
+ tick()
+ assert(p.u<-850&&pad.boing>0)
+
+ const wind=find('updraft')
+ Object.assign(p,{x:wind.x,y:wind.y-30,u:0,floor:false})
+ tick(10)
+ assert(p.u<0&&p.y<wind.y-30)
+
+ const blos=find('blossom')
+ const scoreBeforeBlos=score
+ Object.assign(p,{x:blos.x,y:blos.y})
+ tick()
+ assert(blos.open!==undefined&&score>=scoreBeforeBlos+3)
+ reload()
+ assert.equal(items.find(o=>o.kind==='blossom').open,blos.open)
+
+ const ring=find('starRing')
+ const scoreBeforeRing=score
+ Object.assign(p,{x:ring.x,y:ring.y+45})
+ tick()
+ assert(ring.gone&&score>=scoreBeforeRing+5)
+
+ // Common mechanics across all 4 levels
  for(let level=0;level<4;level++){
   stage(level)
   keys.clear()
@@ -72,7 +121,43 @@ function playtest(){
   damage()
   assert(!p.shield&&p.hp===3)
  }
+
+ // Level 1: sinking rune platforms & Crystal Golem mini-boss
+ stage(1)
+ keys.clear()
+ const cr=lands.find(g=>g.crumble)
+ Object.assign(p,{x:cr.x+60,y:cr.y,u:0,floor:true,deck:cr})
+ tick(110)
+ assert(cr.crumble.gone)
+ tick(210)
+ assert(!cr.crumble.gone)
+
+ const golem=find('golem')
+ Object.assign(p,{x:golem.x-180,y:golem.y,weapon:2,deck:null})
+ tick(240)
+ assert(orbs.some(o=>o.wave))
+ keys.add('ArrowDown')
+ tick(240)
+ assert(golem.gone)
+
+ // Level 2: slippery ice, falling icicle, and avalanche
  stage(2)
+ keys.clear()
+ const iceBank=lands.find(g=>g.ice)
+ Object.assign(p,{x:iceBank.x+100,y:iceBank.y,u:0,floor:true,vx:0})
+ keys.add('ArrowRight')
+ tick(45)
+ keys.clear()
+ tick(5)
+ assert(p.onIce&&p.vx>40)
+
+ const ici=find('icicle')
+ Object.assign(p,{x:ici.x,y:525,inv:5})
+ tick(10)
+ assert.equal(ici.state,'shake')
+ tick(55)
+ assert(ici.state==='fall'||ici.state==='respawn')
+
  keys.clear()
  p.x=find('avalanche').start+251
  p.y=find('avalanche').y
@@ -82,16 +167,36 @@ function playtest(){
  assert.equal(find('avalanche').x,rockX)
  tick(350)
  assert(find('avalanche').gone)
+
+ // Level 3: Moon Guardian 2-phase boss
  stage(3)
+ keys.clear()
  p.x=find('guardian').x-176
  p.y=find('guardian').y
  p.weapon=2
  tick(255)
- assert.equal(orbs.length,1)
+ assert(orbs.length>=1)
  assert(p.x<find('guardian').x)
  keys.add('ArrowDown')
- tick(294)
+ tick(320)
  assert(find('guardian').gone)
+
+ // Phone landscape transparent gamepad controls & multi-touch verification
+ innerWidth=844;innerHeight=390;touch=true;resize()
+ const ctrls=controls()
+ assert.equal(ctrls.length,4)
+ const [leftB,rightB,hitB,jumpB]=ctrls
+ assert(leftB[0]<W*.3&&rightB[0]<W*.4&&leftB[1]>H*.7&&rightB[1]>H*.7)
+ assert(hitB[0]>W*.6&&jumpB[0]>W*.7&&hitB[1]>H*.65&&jumpB[1]>H*.6)
+ // Simulate simultaneous multi-touch: left thumb on Right + right thumb on Jump
+ fingers.clear()
+ pointer({type:'pointerdown',pointerType:'touch',pointerId:1,clientX:rightB[0]*innerWidth/W,clientY:rightB[1]*innerHeight/H})
+ pointer({type:'pointerdown',pointerType:'touch',pointerId:2,clientX:jumpB[0]*innerWidth/W,clientY:jumpB[1]*innerHeight/H})
+ assert.equal(fingers.get(1),'right')
+ assert.equal(fingers.get(2),'jump')
+ fingers.clear();touch=false;innerWidth=1280;innerHeight=720;resize()
+
+ // Full playthrough of all 4 levels
  for(let level=0;level<4;level++){
   stage(level)
   keys.clear()
@@ -101,7 +206,7 @@ function playtest(){
   let steps=0
   while(!win&&steps++<90*160)tick()
   assert(win,'Stuck on level '+(level+1)+' at '+p.x)
-  assert(items.every(o=>!['guardian','door'].includes(o.kind)||o.gone))
+  assert(items.every(o=>!['guardian','golem','door'].includes(o.kind)||o.gone))
   reload()
   console.log('Level',level+1,'completed in',round(steps/90),'seconds')
  }
