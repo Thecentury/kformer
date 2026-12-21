@@ -28,9 +28,12 @@ jobs:
       - name: Prepare game files
         run: |
           node --check art.js
+          node --check world.js
+          node --check levels.js
           node --check game.js
+          node test.mjs
           mkdir _site
-          cp index.html art.js game.js _site/
+          cp index.html art.js world.js levels.js game.js _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

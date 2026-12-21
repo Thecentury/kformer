@@ -3,11 +3,25 @@
 Open `index.html` in a browser to play locally. Use ← and → to move, Space to jump,
 ↓ to cast magic, and Escape to pause. Touch controls appear on mobile devices.
 
+Cast at a star pedestal to build a bridge. Chests contain ten emeralds and a
+shield that absorbs one hit. Ride the moving platforms by standing still on
+them. A red exclamation point warns that a vent is about to erupt. Jump to
+avoid the rolling snowball and the palace guardian's blasts.
+
 Progress saves automatically in the browser's local storage every two seconds
 when the game state changes, and when you pause or leave the tab. Reopen the
 game in the same browser profile at the same address to continue. Selecting a
 level in the pause menu starts that level over and replaces the current save.
-The hosted game and the offline copy keep separate saves.
+The hosted game and the offline copy keep separate saves. Existing saves
+from the older layouts start at the entrance of the same level with the
+previously unlocked worlds still available. The old save is left intact.
+
+## Development
+
+Edit the routes in `levels.js`, scenery and platform graphics in `world.js`,
+characters and drawing helpers in `art.js`, and gameplay in `game.js`.
+Run `node test.mjs` to simulate all four levels and check the new encounters
+and saved state. The test uses Node's built-in modules.
 
 ## Deploy to GitHub Pages
 
@@ -17,7 +31,7 @@ The hosted game and the offline copy keep separate saves.
 4. Follow the deployment link in the completed run. For a project repository, the usual URL is `https://<owner>.github.io/<repository>/`.
 
 Later pushes to the default branch deploy automatically. The workflow publishes only
-`index.html`, `art.js`, and `game.js`. The scripts use relative URLs so the game
+`index.html`, `art.js`, `world.js`, `levels.js`, and `game.js`. The scripts use relative URLs so the game
 works under a repository path.
 
 ## Offline copy
