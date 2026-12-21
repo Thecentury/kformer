@@ -3,6 +3,12 @@
 Open `index.html` in a browser to play locally. Use ← and → to move, Space to jump,
 ↓ to cast magic, and Escape to pause. Touch controls appear on mobile devices.
 
+Progress saves automatically in the browser's local storage every two seconds
+when the game state changes, and when you pause or leave the tab. Reopen the
+game in the same browser profile at the same address to continue. Selecting a
+level in the pause menu starts that level over and replaces the current save.
+The hosted game and the offline copy keep separate saves.
+
 ## Deploy to GitHub Pages
 
 1. Push this project, including `.github/workflows/pages.yml`, to the default branch of a GitHub repository with Pages available.

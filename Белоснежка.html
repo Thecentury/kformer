@@ -508,8 +508,64 @@ function stage(l){
  land(x,520,1150);finish=x+656;add('gate',finish,520);gems(x+90,440,6,78)
  items.sort((a,b)=>a.x-b.x)
 }
+// The seeded level rebuilds in a stable order. Bump the version if layouts change.
+const saveKey='kira.progress.v1'
+let nextSave=0, lastSnapshot=''
+function saveProgress(){
+ nextSave=t+2
+ const {x,y,u,dir,hp,weapon,save}=p
+ const gone=[],health=[],events=[]
+ items.forEach((o,i)=>{
+  if(o.gone)gone.push(i)
+  else if(o.hp!==undefined)health.push([i,o.hp])
+  if(o.when!==undefined)events.push([i,o.when])
+ })
+ const snapshot={level:L,score,x,y,u,dir,hp,weapon,save,gone,health,events,
+  cooldown:max(0,dino.cool),victory:win>0}
+ const key=JSON.stringify(snapshot)
+ if(key===lastSnapshot)return
+ try{
+  localStorage.setItem(saveKey,JSON.stringify({...snapshot,time:t}))
+  lastSnapshot=key
+ }catch{} // Storage may be disabled or full. Gameplay still works.
+}
+function restoreProgress(){
+ let s
+ try{s=JSON.parse(localStorage.getItem(saveKey))}catch{return false}
+ const within=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi
+ if(!s||!Number.isInteger(s.level)||!names[s.level]||
+    !Number.isSafeInteger(s.score)||s.score<0||![1,2,3].includes(s.hp)||
+    ![0,1,2].includes(s.weapon)||![-1,1].includes(s.dir)||
+    !within(s.time,0,1e10)||!within(s.cooldown,0,12)||
+    !within(s.y,0,592)||!within(s.u,-851,1300)||
+    ![s.gone,s.health,s.events].every(Array.isArray))return false
+ stage(s.level)
+ const validIndex=i=>Number.isInteger(i)&&i>=0&&i<items.length
+ if(!within(s.x,30,finish+2)||!within(s.save,246,finish)||
+    s.victory!==(s.x>=finish)||!s.gone.every(validIndex)||
+    !s.health.every(a=>Array.isArray(a)&&validIndex(a[0])&&
+      Number.isInteger(a[1])&&within(a[1],1,items[a[0]].hp))||
+    !s.events.every(a=>Array.isArray(a)&&validIndex(a[0])&&
+      items[a[0]].kind==='friend'&&within(a[1],0,s.time)))return false
+ t=s.time
+ score=s.score
+ for(const i of s.gone)items[i].gone=true
+ for(const [i,hp] of s.health)items[i].hp=hp
+ for(const [i,when] of s.events){
+  items[i].when=when
+  if(items[i].act==='arm')missingArm=true
+ }
+ const {x,y,u,dir,hp,weapon,save}=s
+ Object.assign(p,{x,y,u,dir,hp,weapon,save,wet:y===592,floor:u===0,coyote:0,inv:2})
+ Object.assign(dino,{x:x-86,y,cool:s.cooldown})
+ cam=max(0,x-min(W*.31,490))
+ if(s.victory)win=.1
+ nextSave=t+2
+ return true
+}
 function pause(value,done=false){
  paused=value;menu.hidden=!value;keys.clear();fingers.clear()
+ saveProgress()
  if(!value)return
  window.speechSynthesis?.cancel()
  document.querySelector('#tip').textContent=done?'Победа! Друзья спасены!  ♦ '+score:'Пауза  ·  '+names[L]
@@ -529,7 +585,12 @@ addEventListener('keydown',e=>{
  if(bindings[e.code]&&!paused){e.preventDefault();keys.add(e.code);if(!e.repeat&&bindings[e.code]==='jump')p.buffer=.15}
 })
 addEventListener('keyup',e=>keys.delete(e.code))
-addEventListener('blur',()=>{if(!paused)pause(true)})
+function suspend(){
+ if(!paused)pause(true)
+}
+addEventListener('blur',suspend)
+addEventListener('pagehide',suspend)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()})
 function controls(){return [[76,H-80,'left'],[203,H-80,'right'],[W-207,H-80,'hit'],[W-78,H-80,'jump']]}
 function pointer(e){
  let x=e.clientX*W/innerWidth,y=e.clientY*H/innerHeight
@@ -556,7 +617,7 @@ function update(dt){
  for(let a of dust){a.x+=a.v*dt;a.y+=a.u*dt;a.u+=560*dt;a.life-=dt}
  dust=dust.filter(a=>a.life>0)
  if(win){win-=dt;if(Math.random()<.14)burst(cam+Math.random()*W,180+Math.random()*240,9)
- if(win<=0){if(L===3){win=1;pause(true,true)}else stage(L+1)}return}
+ if(win<=0){if(L===3){win=1;pause(true,true)}else {stage(L+1);saveProgress()}}return}
  let held=new Set([...Array.from(keys,k=>bindings[k]),...fingers.values()])
  p.v=(held.has('right')-held.has('left'))*153
  if(p.v)p.dir=Math.sign(p.v)
@@ -618,9 +679,9 @@ function update(dt){
  o.gone=true;burst(o.x,o.y,10)}
  shots=shots.filter(a=>a.life>0)
  cam+=(max(0,p.x-min(W*.31,490))-cam)*(1-Math.exp(-dt*6))
- if(p.x>=finish){win=4;chime([523,659,784,1046,784,1046,1318,1568],.15,.36);burst(p.x,340,65)}
+ if(p.x>=finish){win=4;saveProgress();chime([523,659,784,1046,784,1046,1318,1568],.15,.36);burst(p.x,340,65)}
 }
-stage(0)
+if(!restoreProgress())stage(0)
 function object(o){
  let {kind:k,x,y}=o
  if(k==='scorpion'||k==='guard'){enemy(o);return}
@@ -712,6 +773,7 @@ function frame(ms){
  let dt=min(.08,(ms-last)/1000);last=ms
  if(!paused){
  while(dt>0&&!paused){let s=min(dt,1/90);update(s);dt-=s}
+ if(t>=nextSave)saveProgress()
  const active=p.v||!p.floor||p.swing>0||dino.target||win||dust.length||shots.length||abs(cam-max(0,p.x-min(W*.31,490)))>1
  if(ms-lastPaint>=1000/(active?(smooth?60:30):15)-1){draw();lastPaint=ms}
  }
