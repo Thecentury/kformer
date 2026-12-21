@@ -515,7 +515,7 @@ addEventListener('touchstart',()=>{if(!touch){touch=true;checkOrientation()}},{p
 
 function damage(){
  if(p.inv>0)return
- if(p.shield){p.shield=false;p.inv=2;burst(p.x,p.y-48,20,['#74ffff','#fff'],'orb');ringFx(p.x,p.y-48,'#8cfcff',55);sfx.shield();return}
+ if(p.shield){p.shield=false;p.inv=2;burst(p.x,p.y-48,20,['#74ffff','#ffffff'],'orb');ringFx(p.x,p.y-48,'#8cfcff',55);sfx.shield();return}
  p.deck=null;p.hp--;p.inv=2.2;p.u=-335;p.floor=false;shake=.18;sfx.hurt();burst(p.x,p.y-40,10,['#ffa4bd','#fff'])
  if(!p.hp){p.x=p.save;p.y=315;p.u=0;p.vx=0;p.hp=3;cam=max(0,p.x-W*.32);tell('Попробуем ещё раз!')}
 }
@@ -706,7 +706,7 @@ function update(dt){
  if(p.x===prevX&&p.v&&ttl<0&&p.floor&&!wet&&p.x>40)tell(touch?'Прыгни! ▲':'Прыгни! Пробел',1)
  if(wet&&ttl<0)tell(touch?'Нажми ▲, чтобы выпрыгнуть':'Пробел — выпрыгнуть',1.3)
  if(wet){p.y=592;p.floor=true;p.jumps=1;p.u=0}
- if(wet!==p.wet){burst(p.x,581,20,['#e7ffff','#88faff','#fff'],'orb');sfx.splash();p.wet=wet}
+ if(wet!==p.wet){burst(p.x,581,20,['#e7ffff','#88faff','#ffffff'],'orb');sfx.splash();p.wet=wet}
 
  updateDino(dt)
 

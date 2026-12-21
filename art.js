@@ -526,7 +526,7 @@ function drawParticle(a){
  if(a.kind==='heart'){heart(a.x,a.y,a.r*.075*k);return}
  if(a.kind==='orb'){
   c.save();c.globalAlpha=k*.9
-  glow(a.x,a.y,a.r*2.4,a.f.length===7?a.f+'88':a.f)
+  glow(a.x,a.y,a.r*2.4,a.f.length===7?a.f+'88':a.f.length===4?a.f+'8':a.f)
   oval(a.x,a.y,a.r*.65*k,a.r*.65*k,'#ffffff')
   c.restore();return
  }

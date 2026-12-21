@@ -1,7 +1,8 @@
 // Fixed-width layers scroll independently. Only the current world's art is cached.
 function glow(x,y,r,f){
  const g=c.createRadialGradient(x,y,0,x,y,r)
- g.addColorStop(0,f);g.addColorStop(1,f.slice(0,7)+'00')
+ const edge=/^#[0-9a-f]{6}/i.test(f)?f.slice(0,7)+'00':/^#[0-9a-f]{3}/i.test(f)?f.slice(0,4)+'0':'transparent'
+ g.addColorStop(0,f);g.addColorStop(1,edge)
  oval(x,y,r,r,g)
 }
 function cloud(x,y,s){
