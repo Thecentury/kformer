@@ -52,52 +52,197 @@ function heart(x,y,s=1,empty=false){
 }
 const ink='#3d2742'
 
-// Painted frames have different silhouettes. Each pose has a foot pivot and
-// a grip point in sheet coordinates so the same weapon fits every pose.
-//                     crop x, y, w, h       feet x, y    grip x, y
-const poses={
- idle:   [[68,4,286,417],      240,416, 320,225],
- blink:  [[464,4,281,417],     634,416, 714,225],
- cheer:  [[870,2,318,419],    1042,418,1161,103],
- stride: [[26,422,363,379],    230,792, 358,594],
- pass:   [[439,422,338,398],   627,814, 754,606],
- reach:  [[858,422,364,398],  1054,814,1191,602],
- jump:   [[24,810,353,371],    235,1171,353,917],
- fall:   [[429,821,359,422],   639,1236,764,987],
- cast:   [[845,825,381,423],  1040,1241,1200,994]
+// Animation runs on simulation time. Drawing a second frame (e.g. on resize)
+// must not advance a stride, retrigger a landing or change collision state.
+function ease(x){
+ x=min(1,max(0,x))
+ return x*x*(3-2*x)
 }
-const strideCycle=[poses.stride,poses.pass,poses.reach,poses.pass]
-function heroPose(p){
- if(win||p.cheer>0)return poses.cheer
- if(!p.floor)return p.u<-60?poses.jump:poses.fall
- if(p.swing>0&&(abs(p.v)<=5||p.swing>.13))return poses.cast
- if(abs(p.v)>5)return strideCycle[Math.floor(t*11)%4]
- return t%4>3.87?poses.blink:poses.idle
+function mix(a,b,k){return a+(b-a)*k}
+function newMotion(){
+ return {stride:0,run:0,air:0,rise:0,land:0,impact:0,grounded:true,vy:0,flight:0,cheer:0}
+}
+function advanceMotion(p,dt,dx){
+ const m=p.motion
+ if(!m.grounded&&p.floor){
+  m.impact=p.wet?0:min(1,max(0,m.vy)/590)
+  m.land=0
+ }
+ m.land+=dt
+ m.grounded=p.floor
+ m.vy=p.u
+ const speed=win?0:p.deck?.ride?abs(p.v):min(abs(p.v),abs(dx)/dt)
+ const running=p.floor&&!p.wet&&speed>5
+ if(running)m.stride=(m.stride+speed*dt/80)%1
+ m.run=mix(m.run,running?min(1,speed/120):0,1-Math.exp(-dt*20))
+ m.air=mix(m.air,p.floor?0:1,1-Math.exp(-dt*27))
+ m.rise=mix(m.rise,min(1,max(-1,-p.u/530)),1-Math.exp(-dt*18))
+ m.cheer=mix(m.cheer,win||p.cheer>0?1:0,1-Math.exp(-dt*17))
+ const returning=abs(dino.x-(p.x-86))>10||abs(dino.y-p.y)>8
+ const flying=dino.target||dino.fetch||dino.bounce>0||!p.floor||speed>5||returning
+ m.flight=mix(m.flight,flying?1:0,1-Math.exp(-dt*14))
+}
+
+// Neck pivots on the original sheet keep the face steady across expressions.
+const faces={
+ idle:[109,4,243,182,242,166,'M109 4H352V158L266 161V174L208 163L174 185H109Z'],
+ blink:[500,4,244,182,636,166,'M500 4H744V158L659 161V174L601 163L566 185H500Z'],
+ smile:[89,423,265,172,242,583,'M89 423H354V577L277 582L260 592L223 575L135 580L89 556Z'],
+ cheer:[910,2,232,174,1047,165,'M910 2H1142V112L1108 130L1086 152L1074 173L1041 161L993 168L950 176H910Z'],
+ focus:[920,827,258,185,1048,1001,'M920 827H1178V962L1124 995L1083 996L1068 1008L1028 993L992 1005L920 981Z'],
+ leap:[77,812,260,175,241,970,'M77 812H337V909L292 946L270 975L224 961L151 987H77Z']
+}
+function face(frame,angle){
+ const [x,y,w,h,neckX,neckY,mask]=frame
+ at(0,-29,.294,.294,angle)
+ c.translate(-neckX,-neckY)
+ c.clip(new Path2D(mask))
+ c.drawImage(document.images.hero,x,y,w,h,x,y,w,h)
+ end()
+}
+
+// The foot travels back at ground speed for 32 of each 80 world units.
+// Then the heel lifts behind the knee and the leg swings forward to land.
+function footTarget(m,side,brace){
+ const u=(m.stride+(side<0?.5:0))%1
+ const swing=max(0,(u-.4)/.6)
+ const x=16-80*u+80*ease(swing)-10*sin(tau*swing)*sin(Math.PI*swing)
+ const lift=sin(Math.PI*swing)**2
+ const spread=side*(7+brace*8)
+ const runX=mix(spread,x,m.run)
+ const runY=-6-lift*(16+7*sin(tau*swing))*m.run
+ const back=side<0
+ const tuck=1-abs(m.rise)
+ return [
+  mix(runX,back?-31+4*m.rise:18+7*m.rise,m.air),
+  mix(runY,back?-18-4*tuck:-12-6*tuck-6*m.rise,m.air)
+ ]
+}
+
+function heroLeg(side,m,hipY,brace){
+ const [ankleX,ankleY]=footTarget(m,side,brace)
+ const hipX=side*5
+ const dx=ankleX-hipX,dy=ankleY-hipY
+ // Two equal links, knee always bends towards the direction of travel.
+ const distance=Math.hypot(dx,dy)
+ const length=mix(min(19,distance/2),20,max(m.run,m.air,brace))
+ const bend=Math.acos(min(1,distance/(2*length)))
+ const axis=Math.atan2(-dx,dy)
+ at(hipX,hipY,1,1,axis-bend)
+ figure('thigh',-6,-3,12,25)
+ at(0,length,1,1,2*bend)
+ figure('stocking',-6,-3,12,20)
+ at(-1,length,1,1,-(axis+bend)*.82*ease((ankleY+17)/11))
+ figure('boot',-5,-7,15,14)
+ end()
+ end()
+ end()
+}
+
+function heroArm(x,upper,lower,weapon,angle,sweep){
+ at(x,-21,1,1,upper)
+ figure('sleeve',-9,-6,18,24)
+ at(0,14,1,1,lower-upper)
+ if(weapon!==null){
+  at(0,13,1,1,-lower)
+  if(sweep>0){
+   const radius=weapon===2?54:31
+   const color=['#ffdc63','#4affcf','#8feaff'][weapon]
+   c.save()
+   c.globalAlpha*=sweep
+   c.rotate(angle)
+   c.scale(radius,radius)
+   path('M-1 -.18Q-.91 -1.02 0 -1.12L0 -.87Q-.77 -.88 -1 -.18Z',color+'90')
+   path('M-.96 -.35Q-.74 -.97 0 -1.03L0 -.96Q-.69 -.94 -.96 -.35Z','#fffce2')
+   c.restore()
+  }
+  wand(0,0,weapon,angle)
+  end()
+ }
+ figure('fist',-5,-3,10,20)
+ end()
+ end()
+}
+
+function heroBody(p){
+ const m=p.motion
+ const phase=m.stride*tau
+ const stride=cos(phase+.3)*m.run
+ const land=m.impact*sin(min(1,m.land/.18)*Math.PI)
+ const jump=m.air
+ const attack=max(0,.24-p.swing)
+ const extend=ease(attack/.075)*(1-ease((attack-.115)/.17))
+ const recover=sin(Math.PI*ease((attack-.13)/.18))
+ const wind=sin(Math.PI*ease(attack/.065))
+ const recoil=extend*.16-recover*.075-wind*.12
+ const bob=sin(t*3)*.8+m.run*3.2*cos(phase*2+.6)
+ const hip=-44-bob+8*land-2*jump+2*extend
+ const lean=.17*m.run+.13*land-.08*jump*m.rise+recoil
+ const cape=-.71+.75*m.run+.62*jump-.32*m.rise+.075*sin(t*7)+recoil
+ const armLift=jump*(.2+.65*m.rise)
+ const swing=.52+.09*sin(t*4)+.14*stride
+ const angle=mix(swing,1.58-.18*m.run,extend)-wind*.45-recover*.18
+
+ // Cape, legs and torso have independent pivots so casting never stops a step.
+ at(-6+sin(lean)*24,hip-24,1,1,cape)
+ figure('cape',-60,-7,63,45)
+ end()
+ heroLeg(1,m,hip,extend)
+ heroLeg(-1,m,hip,extend)
+ at(0,hip,1,1,lean)
+ if(p.flutter>0||p.star>0){
+  const flap=sin(t*28)
+  at(-9,-12,-1,1,flap*.48)
+  c.globalAlpha*=p.flutter>0?min(1,p.flutter*5):.88
+  figure('wing',-4,-59,65,84)
+  end()
+ }
+ const raise=m.cheer*(1-extend)
+ const aim=mix(-.27+stride*.42-armLift,-1.47,extend)-.32*wind
+ const forearm=mix(-1.86+stride*.25-armLift,-1.32,extend)-.45*wind
+ heroArm(10,mix(aim,-2.16,raise),mix(forearm,-2.48,raise),p.weapon,angle,
+  ease(attack/.064)*(1-ease((attack-.07)/.105)))
+ figure('dress',-29,-34,57,58)
+ heroArm(-9,.17+.92*stride+.85*jump-.55*extend,-.27+1.08*stride+.94*jump-1.42*extend,null)
+ const expression=p.swing>0?faces.focus:m.cheer>.4?faces.cheer:jump>.55&&m.rise>.3?faces.leap:
+  m.run>.55?faces.smile:t%4>3.87?faces.blink:faces.idle
+ face(expression,-lean*.56+.04*stride+.10*land-.05*m.rise)
+ end()
 }
 
 // Source rectangles for the other sheets. Destination coordinates are local
 // to the actor, usually measured from the ground between its feet.
 const frames={
+ dress:['rig',31,32,211,211],
+ cape:['rig',248,42,263,190],
+ sleeve:['rig',588,49,111,157],
+ fist:['rig',98,305,65,149],
+ stocking:['rig',332,282,105,119],
+ boot:['rig',332,399,105,88],
+ thigh:['rig',604,288,83,180],
  starWand:['gear',72,6,173,300],
  gemWand:['gear',392,6,156,300],
  sword:['gear',86,318,145,306],
  wing:['gear',363,315,231,309],
  dino:['companions',25,27,210,196],
- flapUp:['companions',269,23,211,194],
- flapDown:['companions',524,22,231,195],
+ flying:['wings',516,18,239,207],
+ dinoWing:['wings',15,286,215,176],
  carrot:['companions',27,259,192,243],
  root:['companions',291,259,183,243],
  arm:['companions',179,379,37,36],
  snowman:['companions',531,274,214,228],
- scorpion:['critters',5,9,260,252],
+ claws:['wings',257,286,253,180],
+ tail:['wings',547,280,199,196],
  sad:['critters',267,31,234,228],
  beetle:['critters',503,41,264,206],
  shell:['critters',527,279,224,216],
  forest:['critters',8,266,233,229],
  frost:['critters',256,285,245,208],
- batUp:['sentries',1,27,310,202],
- batDown:['sentries',333,62,273,236],
- guard:['sentries',37,325,255,278],
+ bat:['wings',40,18,184,228],
+ batWing:['wings',265,24,231,197],
+ guard:['sentries',37,325,255,231],
+ leftBoot:['sentries',62,554,60,46],
+ rightBoot:['sentries',127,554,68,46],
  caster:['sentries',315,335,311,269],
  golem:['bosses',10,0,586,594],
  slam:['bosses',619,58,635,537],
@@ -120,14 +265,37 @@ function wand(x,y,n,a){
  end()
 }
 
+function heroShadow(p){
+ if(p.wet)return
+ let height=p.floor?0:250
+ if(!p.floor)for(const g of lands){
+  if(p.x<g.x||p.x>g.x+g.w||g.crumble?.gone||(g.key&&!g.key.gone))continue
+  const gap=g.y+(g.crumble?.sink||0)-p.y
+  if(gap>=0)height=min(height,gap)
+ }
+ if(height>=250)return
+ const k=1-height/250
+ c.save()
+ c.globalAlpha*=k
+ oval(p.x,p.y+height+1,16+16*k,3+3*k,'#0c101763')
+ c.restore()
+}
+
 function girl(p){
- const pose=heroPose(p)
- const [crop,fx,fy,hx,hy]=pose
- const s=.293
  const rim=['#ffef9a','#ff965c','#e4fbff','#a1dfff'][L]
  at(p.x,p.y,p.dir,1)
  glow(0,-54,78,rim+'44')
- if(abs(p.v)>30&&!p.wet){
+ const landing=p.motion.land/.22
+ if(landing<1&&p.motion.impact>.45){
+  c.save()
+  c.globalAlpha*=p.motion.impact*(1-landing)
+  for(let i=0;i<6;i++){
+   const x=(i%2?1:-1)*(10+(20+5*i)*landing)
+   star(x,-3-(8+i)*sin(landing*Math.PI),4,'#fff2bc',4,null,landing*3)
+  }
+  c.restore()
+ }
+ if(abs(p.v)>30&&!p.wet&&!win){
   for(let i=0;i<11;i++){
    const age=(i/11+t*1.4)%1
    const x=-26-age*108,y=-32+sin(age*8+i*14)*11-age*p.u*.095
@@ -143,37 +311,38 @@ function girl(p){
    star(cos(a)*46,-52+sin(a)*34,6+sin(t*8+i)*2,['#ff86b8','#ffe76b','#6effda','#88d8ff','#d29eff'][i],4,null,a)
   }
  }
- if(p.flutter>0||p.star>0){
-  at(-8,-49,-1,1,sin(t*28)*.29)
-  c.globalAlpha*=p.flutter>0?min(1,p.flutter*5):.88
-  figure('wing',-4,-59,65,84)
-  end()
- }
- // Keep the hand over the grip, with the jewel clear of her face.
- const idle=pose===poses.idle||pose===poses.blink
- if(idle)c.scale(1,1+.012*sin(t*3))
- if(pose===poses.stride||pose===poses.reach)c.translate(0,-4)
- const angle=p.swing>0?1.42:.52+sin(t*4)*.06
- wand((hx-fx)*s,(hy-fy)*s,p.weapon,angle)
- c.drawImage(document.images.hero,...crop,(crop[0]-fx)*s,(crop[1]-fy)*s,crop[2]*s,crop[3]*s)
+ heroBody(p)
  end()
 }
 
 function buddy(x,y,carrot=false){
- at(x,y+sin(t*5)*1.5)
+ at(x,y)
  if(carrot){
+  c.rotate(sin(t*4)*.045)
   if(missingArm){
    at(0,0,-1,1)
    figure('arm',16,-44,16,15)
    end()
   }
-  figure(missingArm?'root':'carrot',-36,-89,70,91)
- }else if(dino.bounce>0||dino.target||dino.fetch||!p.floor||abs(p.v)>5){
-  if(sin(t*19)>0)figure('flapUp',-47,-68,81,75)
-  else figure('flapDown',-46,-68,89,75)
+  figure(missingArm?'root':'carrot',-36,-89,70,91+sin(t*5)*1.5)
  }else{
-  oval(0,0,26,4,'#0c101755')
-  figure('dino',-45,-70,80,73)
+  const k=p.motion.flight
+  const beat=t*19
+  if(k<.28)oval(0,0,26,4,'#0c101755')
+  at(0,-k*(10+sin(beat-.8)*3),1,1,k*(.065*cos(beat)-.14*sin(dino.bounce*10)))
+  if(k<.28){
+   figure('dino',-45,-70,80,73+sin(t*5)*1.5)
+  }else{
+   const flap=sin(beat)*.92*k
+   at(-7,-41,.8,.78,flap+.24)
+   figure('dinoWing',-42,-17,45,36)
+   end()
+   figure('flying',-48,-69,86,74)
+   at(-7,-38,1,.76+.24*cos(beat),flap)
+   figure('dinoWing',-42,-17,45,36)
+   end()
+  }
+  end()
  }
  end()
 }
@@ -186,52 +355,118 @@ function frostAura(x,y){
  }
 }
 
+function guardArt(o,walk,hop){
+ const charge=o.charge>0?ease(1-o.charge/.62):0
+ const release=ease(((o.castCool||0)-2.74)/.26)
+ const crouch=o.jumper?ease(1-(o.hopCool??1)/.2):0
+ const bend=.13*crouch+.1*charge-.07*hop
+ const lunge=sin(Math.PI*release)
+ at(-7*lunge,0,1+bend*.55,1-bend,.09*charge-.15*lunge)
+ if(o.charge>0||release>.3){
+  const reach=charge+release
+  at(0,0,1,1,-.12*reach)
+  figure('caster',-45,-72,88,74)
+  glow(-35,-43,26+28*reach,'#ff65b9cc')
+  star(-35,-43,4+reach*(6+sin(t*18)*2),'#fffad9')
+  end()
+ }else{
+  for(const side of [-1,1]){
+   const step=side*walk
+   at(-4+side*10+step*6,-10-5*max(0,step)-hop*(5+side*3),1,1,step*.29)
+   figure(side<0?'leftBoot':'rightBoot',-9,-4,19,15)
+   end()
+  }
+  at(0,-10,1,1,.038*walk)
+  figure('guard',-28,-66-2*walk*walk,70,67+2*walk*walk)
+  end()
+ }
+ end()
+ if(o.caster)star(0,-82+10*bend,8+sin(t*7)*2,'#ffdf76')
+}
+
+function beetleArt(o,walk,facing){
+ const charge=o.charge>0?1-o.charge/.55:0
+ const rolling=o.dash>0
+ const settle=ease(((o.cool||0)-2.39)/.21)
+ const fold=rolling?1:max(settle,ease(charge*2.7))
+ const dir=(o.dir||1)*facing
+ const spin=rolling?(1-o.dash/.68)*tau*1.5:0
+ if(rolling){
+  at(0,-24,-dir,1)
+  for(let i=0;i<3;i++){
+   const x=22+8*sin(t*34+i)
+   oval(x,10*i-8,20,1.3,'#d7c3ffbc')
+  }
+  end()
+ }
+ at(charge*5,0,1+.12*fold*(1-fold),1-.26*sin(Math.PI*fold))
+ if(fold<.68){
+  figure('beetle',-39,-53-2*walk*walk,72,56)
+ }else{
+  at(0,-23,1,1,spin*dir+charge*sin(t*40)*.14)
+  glow(0,0,42+charge*16,'#bf67ffaa')
+  figure('shell',-26,-25,52,50)
+  end()
+ }
+ end()
+}
+
+function hitRecoil(o){
+ return o.flash>0?sin(Math.PI*ease(o.flash/.18)):0
+}
 function enemy(o){
- const hop=o.hop>0?abs(sin(o.hop*Math.PI))*42:0
+ const hop=o.hop>0?sin(o.hop*Math.PI):0
  const facing=p.x>o.x?-1:1
- const walk=sin(t*(o.chill>0?4:11)+(o.start||0))
- at(o.x,o.y-hop,facing,1)
- oval(0,hop+1,26,5,'#0b102047')
+ const walk=sin((t-(o.slowTime||0))*11+(o.start||0))
+ const height=42*hop+(o.oy===undefined?0:o.oy-o.y)
+ const recoil=hitRecoil(o)
+ at(o.x,o.y-hop*42,facing,1)
+ oval(0,height+1,26-height*.14,5-height*.03,'#0b102047')
+ at(5*recoil,0,1,1-.08*recoil,.12*recoil)
  if(o.kind==='guard'){
-  if(o.charge>0){
-   glow(-32,-42,47,'#ff65b9cc')
-   figure('caster',-45,-72,88,74)
-   star(-35,-43,7+sin(t*18)*3,'#fffad9')
-  }else figure('guard',-28,-76-abs(walk)*3,70,79)
-  if(o.caster)star(0,-82,8+sin(t*7)*2,'#ffdf76')
+  guardArt(o,walk,hop)
  }else if(o.kind==='slime'){
-  const squash=o.squash||0
-  at(0,0,1+squash*.24,1-squash*.22)
+  const age=o.hopT||0
+  const press=.78*ease((age-1.12)/.23)
+  const spring=o.vy<0?.78-1.7*ease(age/.085):0
+  const squash=press+spring*max(0,-(o.vy||0)/360)+sin(Math.PI*ease((t-(o.landed??-1))/.21))
+  at(0,0,1+squash*.24,1-squash*.22,.08*walk)
   if(o.theme==='frost')figure('frost',-34,-55,68,58)
   else figure('forest',-32,-60,64,63)
   end()
  }else if(o.kind==='beetle'){
-  if(o.charge>0||o.dash>0){
-   const rolling=o.dash>0
-   at(0,-23,1,1,rolling?t*11*(o.dir||1)*facing:sin(t*40)*.12)
-   glow(0,0,rolling?44:53,'#bf67ffaa')
-   figure('shell',-26,-25,52,50)
-   end()
-  }else figure('beetle',-39,-53-abs(walk)*2,72,56)
+  beetleArt(o,walk,facing)
  }else if(o.good){
-  figure('sad',-33,-60,66,64)
+  figure('sad',-33,-60,66,64+2*walk)
   heart(0,-70+sin(t*4)*3,.72)
  }else{
-  at(0,-abs(walk)*2,1,1,walk*.045)
-  figure('scorpion',-38,-69,76,73)
+  const near=ease((220-abs(o.x-p.x))/150)
+  const flick=max(0,sin(t*6))**5
+  at(0,-2*walk*walk,1,1,walk*.05)
+  at(15,-28,1,1,-.26+.18*walk+near*(.42-.96*flick))
+  figure('tail',-31,-40,46,46)
+  end()
+  figure('claws',-37,-43,68,47)
   end()
  }
+ end()
  if(o.chill>0)frostAura(0,-30)
  end()
 }
 
 function wingedFoe(o){
- const swoop=o.swoop>0
- at(0,-31)
- if(swoop)glow(0,0,54,'#ec64a88f')
- // The bat's eyes stay at the same height through both wing positions.
- if(sin(t*(swoop?26:18))>0)figure('batUp',-57,-40,114,74)
- else figure('batDown',-50,-28,100,86)
+ const dive=o.swoop>0?1-o.swoop/1.15:0
+ const beat=(t-(o.slowTime||0))*18+(o.start||0)+tau*ease(dive)
+ const bank=-.26*sin(dive*tau)+.04*sin(beat)
+ at(0,-31-2*sin(beat-.6),1,1,bank)
+ if(dive)glow(0,0,54,'#ec64a88f')
+ for(const side of [-1,1]){
+  const angle=.13+.87*sin(beat+side*bank)
+  at(side*11,-2,side,.86+.18*cos(beat),side*angle)
+  figure('batWing',-4,-16,48,40)
+  end()
+ }
+ figure('bat',-18,-24,36,47)
  if(o.chill>0)frostAura(0,0)
  end()
 }
@@ -264,31 +499,46 @@ function bossHealth(o,total,y,colors){
 }
 function golemArt(o){
  const age=o.when===undefined?0:t-o.when
- const charge=max(0,age-1.45)
- const slam=age>2.42||t-o.lastSlam<.24
+ const charge=ease((age-1.45)/1.1)
+ const impact=o.lastSlam===undefined?1:t-o.lastSlam
+ const strike=ease((age-2.37)/.18)+1-ease((impact-.15)/.33)
+ const pull=charge*(1-strike)
+ const thump=1-ease(impact/.2)
  glow(0,-85,130,'#60f1ff3d')
  oval(0,2,68,10,'#17112c66')
- if(slam){
-  figure('slam',-94,-157,201,161)
-  glow(-54,-24,67,'#71faff99')
+ at(-6*strike,0,1+.06*thump,1-.08*thump,.085*pull+.05*hitRecoil(o))
+ if(strike>.5){
+  const lift=32*(1-strike)
+  figure('slam',-94,-157-lift,201,161+lift)
+  glow(-54,-24,67*strike,'#71faff99')
  }else{
-  const lift=sin(t*3.2)*3+charge*6
+  const lift=sin(t*3.2)*3+pull*12-strike*32
   figure('golem',-90,-189-lift,188,193+lift)
   glow(-9,-113-lift,33+charge*20,'#65fffba6')
  }
+ end()
+ if(impact<.3){
+  c.save()
+  c.globalAlpha*=1-impact/.3
+  oval(-54,-4,30+impact*320,4+impact*42,null,'#cfffff',4)
+  c.restore()
+ }
  if(charge>0){
-  glow(-54,-28,83*charge,'#63fff5cc')
-  star(-54,-28,22*charge,'#ffffff',6,null,t*7)
+  glow(-54,-28-35*pull,83*charge,'#63fff5cc')
+  star(-54,-28-35*pull,22*charge,'#ffffff',6,null,t*7)
  }
  bossHealth(o,7,-216,['#b5fff9','#36decb'])
 }
 
 function moonKnight(o){
  const phase2=o.hp<=7
- const charge=o.when===undefined?0:max(0,t-o.when-(phase2?1.3:1.6))
+ const age=o.when===undefined?0:t-o.when
+ const charge=ease((age-(phase2?1.3:1.6))/.95)
+ const kick=o.shotCount?sin(Math.PI*ease(age/.34)):0
+ const pull=sin(charge*Math.PI)
  const hover=phase2?-21-sin(t*4)*13:0
  oval(0,3,62,10,'#1b0e3055')
- at(0,hover)
+ at(8*kick,hover,1,1,.08*pull+.11*kick+.065*hitRecoil(o))
  if(phase2){
   glow(0,-95,155,'#ff90e048')
   for(let i=0;i<4;i++){
@@ -309,7 +559,7 @@ function moonKnight(o){
  c.restore()
  if(charge>0){
   // Lead the eye from the raised hand to the next bolt's launch point.
-  const k=min(1,charge/.95)
+  const k=charge
   const handY=phase2?-122:-61
   const launchY=phase2&&o.shotCount%2===1?-64:-42
   const y=handY+(launchY-hover-handY)*k*k
@@ -317,8 +567,8 @@ function moonKnight(o){
   glow(x,y,82*charge,'#ff5252ee')
   star(x,y,24*charge,'#ffec75',8,null,t*5)
  }
- bossHealth(o,14,-222,phase2?['#ffea85','#ff8b3d']:['#ffa8c4','#f24b82'])
  end()
+ bossHealth(o,14,-233,phase2?['#ffea85','#ff8b3d']:['#ffa8c4','#f24b82'])
 }
 
 function drawParticle(a){

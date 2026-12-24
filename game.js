@@ -16,8 +16,8 @@ let shake=0,combo=0,comboTime=0,stepTimer=0,ignorePortrait=false
 let safe={t:0,r:0,b:0,l:0}
 
 try{unlocked=Math.min(3,Number(localStorage.getItem('kira.unlocked'))||0)}catch{}
-let smooth=false
-try{smooth=localStorage.getItem('kira.smooth')==='yes'}catch{}
+let smooth=true
+try{smooth=localStorage.getItem('kira.smooth')!=='no'}catch{}
 try{if(localStorage.getItem('kira.music')==='no')musicOn=false}catch{}
 
 function showRate(){if(rateButton)rateButton.textContent=smooth?'Плавно · 60 кадров/с':'Экономно · 30 кадров/с'}
@@ -315,10 +315,10 @@ function updateDino(dt){
  const step=min(1,(d.target?526:d.fetch?410:320)*dt/max(1,distance))
  d.x+=dx*step;d.y+=dy*step
  if(d.target&&distance<44){
-  hit(d.target,2);d.cool=11;d.target=null;d.bounce=.55
+  hit(d.target,2);d.cool=11;d.target=null;d.bounce=d.bounceDuration=.55
   burst(d.x,d.y-30,12,['#63ffd3','#fff89a']);sfx.defeat()
  }else if(d.fetch&&distance<32){
-  collectGem(d.fetch);d.fetch=null;d.bounce=.35
+  collectGem(d.fetch);d.fetch=null;d.bounce=d.bounceDuration=.35
  }
  d.bounce=max(0,d.bounce-dt)
  if(!prey&&distance>670){d.x=p.x-86;d.y=p.y}
@@ -347,7 +347,7 @@ function stage(l){
  dino={x:160,y:540,cool:0,bounce:0,target:null,fetch:null}
  L=l;unlocked=max(unlocked,l);try{localStorage.setItem('kira.unlocked',unlocked)}catch{}
  cam=win=ttl=0;orbs=[];lands=[];items=[];shots=[];dust=[];water=[]
- p={x:246,y:540,v:0,vx:0,u:0,dir:1,floor:true,coyote:.13,jumps:1,flutter:0,inv:0,hp:3,swing:0,cd:0,weapon:0,save:246,wet:false,shield:false,star:0,cheer:0,deck:null,onIce:false,windCd:0}
+ p={motion:newMotion(),x:246,y:540,v:0,vx:0,u:0,dir:1,floor:true,coyote:.13,jumps:1,flutter:0,inv:0,hp:3,swing:-1,cd:0,weapon:0,save:246,wet:false,shield:false,star:0,cheer:0,deck:null,onIce:false,windCd:0}
  buildLevel(l)
  moveDecks()
 }
@@ -424,6 +424,7 @@ function restoreProgress(){
  }
  const {x,y,u,dir,hp,weapon,save}=s
  Object.assign(p,{x,y,u,dir,hp,weapon,save,shield:!!s.shield,star:within(s.star,0,10)?s.star:0,deck:lands[s.deck]||null,wet:y===592,floor:u===0,coyote:0,jumps:1,inv:2})
+ Object.assign(p.motion,{grounded:p.floor,air:p.floor?0:1,vy:u,flight:p.floor?0:1})
  Object.assign(dino,{x:x-86,y,cool:s.cooldown})
  cam=max(0,x-min(W*.31,490))
  if(s.victory)win=.1
@@ -622,6 +623,8 @@ function update(dt){
  }
  dust=dust.filter(a=>a.life>0)
  if(win){
+  p.swing-=dt
+  advanceMotion(p,dt,0)
   win-=dt
   if(Math.random()<.16)burst(cam+Math.random()*W,160+Math.random()*250,10,['#fff978','#ff87ab','#62ffec','#d19eff'])
   if(win<=0){if(L===3){win=1;pause(true,true)}else {stage(L+1);saveProgress()}}
@@ -736,6 +739,9 @@ function update(dt){
   if(o.chill>0)o.chill=max(0,o.chill-dt)
   if(o.boing>0)o.boing=max(0,o.boing-dt*2.4)
   const slow=o.chill>0?.45:1
+  // Accumulate lost time so freezing and thawing never skip patrol positions.
+  if(slow<1)o.slowTime=(o.slowTime||0)+dt*(1-slow)
+  const patrol=t-(o.slowTime||0)
   let dx=abs(o.x-p.x),dy=p.y-o.y
   let foe=['guard','scorpion','slime','beetle'].includes(o.kind)&&!o.good
 
@@ -808,30 +814,31 @@ function update(dt){
   }
   if(o.kind==='bat'){
    o.cool=(o.cool||0)-dt
+   const x=o.start+sin(patrol*2+o.start)*63
+   const y=o.base-52+sin(patrol*2.7+o.start)*45
    if(o.swoop>0){
-    o.swoop-=dt
+    o.swoop=max(0,o.swoop-dt)
     const k=1-o.swoop/1.15
-    o.x=o.start+sin(k*Math.PI)*(-95)
-    o.y=o.base+sin(k*Math.PI)*92
+    const dive=sin(k*Math.PI)**2
+    o.x=mix(x,o.start-95,dive)
+    o.y=mix(y,o.base+92,dive)
    }else{
-    o.x=o.start+sin(t*2*slow+o.start)*63
-    o.y=o.base-52+sin(t*2.7*slow+o.start)*45
+    o.x=x;o.y=y
     if(dx<280&&p.x<o.x+40&&o.cool<=0){o.swoop=1.15;o.cool=3.2;tone(1120,.025,.09,'sine',0,720)}
    }
    dx=abs(o.x-p.x);dy=p.y-o.y;foe=true
   }
   if(o.kind==='slime'){
    o.hopT=(o.hopT||0)+dt*slow
-   o.x=o.start+sin(t*1.25*slow+o.start)*72
+   o.x=o.start+sin(patrol*1.25+o.start)*72
    if(o.oy===undefined)o.oy=o.y
    if(o.vy===undefined)o.vy=0
-   if(o.y>=o.oy&&o.hopT>=1.35){o.vy=-360;o.hopT=0;o.squash=-.8}
+   if(o.y>=o.oy&&o.hopT>=1.35){o.vy=-360;o.hopT=0}
    o.vy+=980*dt;o.y+=o.vy*dt
    if(o.y>=o.oy){
-    if(o.vy>120)o.squash=.9
+    if(o.vy>120)o.landed=t
     o.y=o.oy;o.vy=0
    }
-   o.squash=(o.squash||0)*Math.exp(-dt*9)
    dx=abs(o.x-p.x);dy=p.y-o.y
   }
   if(o.kind==='beetle'){
@@ -842,15 +849,16 @@ function update(dt){
    }else if(o.dash>0){
     o.dash-=dt
     o.x=max(o.start-115,min(o.start+115,o.x+o.dir*240*slow*dt))
-    if(o.dash<=0)o.cool=2.6
+    if(o.dash<=0){o.cool=2.6;o.dashEnd=o.x}
    }else{
-    o.x=o.start+sin(t*1.3*slow+o.start)*78
+    const x=o.start+sin(patrol*1.3+o.start)*78
+    o.x=o.cool>1.8?mix(o.dashEnd,x,ease((2.6-o.cool)/.8)):x
     if(dx<300&&o.cool<=0){o.charge=.55}
    }
    dx=abs(o.x-p.x);dy=p.y-o.y
   }
   if(o.kind==='guard'){
-   o.x=o.start+sin(t*1.65*slow+o.start)*75
+   o.x=o.start+sin(patrol*1.65+o.start)*75
    if(o.jumper){
     o.hopCool=(o.hopCool||1.2)-dt*slow
     if(o.hopCool<=0){o.hop=1;o.hopCool=2.4}
@@ -869,7 +877,7 @@ function update(dt){
    dx=abs(o.x-p.x);dy=p.y-o.y
   }
   if(o.kind==='scorpion'&&!o.good){
-   o.x=o.start+sin(t*1.65*slow+o.start)*75
+   o.x=o.start+sin(patrol*1.65+o.start)*75
    dx=abs(o.x-p.x)
   }
   if(o.kind==='friend'&&o.when===undefined&&dx<255)startJoke(o)
@@ -941,6 +949,7 @@ function update(dt){
   o.gone=true;burst(o.x,o.y,10)
  }
 
+ advanceMotion(p,dt,p.x-prevX)
  shots=shots.filter(a=>a.life>0)
  cam+=(max(0,p.x-min(W*.31,490))-cam)*(1-Math.exp(-dt*6))
  if(p.x>=finish){
@@ -1155,15 +1164,15 @@ function draw(){
   else if(g.image&&(g.x>cam+W+500||g.x+g.w<cam-500))g.image=null
  }
  for(let o of items)if(!o.gone&&o.x>cam-320&&o.x<cam+W+220){
-  c.globalAlpha=o.flash>0?.55:1;object(o);c.globalAlpha=1
+  c.globalAlpha=1-.45*hitRecoil(o);object(o);c.globalAlpha=1
  }
- let hop=dino.target?abs(sin(t*10))*21:sin(dino.bounce/.55*Math.PI)*84+(p.v&&p.floor?abs(sin(t*8))*9:0)
+ const hop=dino.bounce>0?sin(dino.bounce/dino.bounceDuration*Math.PI)*dino.bounceDuration*153:0
  const destination=dino.target||dino.fetch
  const flyLeft=destination?destination.x<dino.x:dino.bounce>0||p.dir<0
  at(dino.x,dino.y-hop,flyLeft?-1:1,1)
  if(dino.target||dino.fetch)for(let i=1;i<=3;i++)star(-33-12*i,-14+sin(t*12+i)*6,10-i*2,dino.fetch?'#6affde':'#fff99b')
  buddy(0,0);end()
- if(p.floor)oval(p.x,p.y+1,32,6,'#0c101763')
+ heroShadow(p)
  if(p.shield)bubble(p.x,p.y-56)
  if(p.inv<=0||sin(t*30)>-.3)girl(p)
  for(let a of orbs){
@@ -1203,7 +1212,7 @@ function draw(){
 let last=0,lastPaint=-Infinity
 // Don't move the player or enemies before their artwork is visible.
 function startFrame(ms){
- const cast=['hero','gear','companions','critters','sentries','bosses']
+ const cast=['hero','rig','wings','gear','companions','critters','sentries','bosses']
  const pending=cast.some(id=>!document.images[id].complete)
  if(pending||cast.some(id=>!document.images[id].naturalWidth)){
   box(0,0,W,H,0,grad(0,H,'#163a3c','#091927'))
@@ -1221,8 +1230,11 @@ function frame(ms){
   while(dt>0&&!paused){let s=min(dt,1/90);update(s);dt-=s}
   updateMusic()
   if(t>=nextSave)saveProgress()
-  const active=p.v||p.deck||orbs.length||!p.floor||p.swing>0||dino.target||dino.fetch||win||dust.length||shots.length||shake>0||abs(cam-max(0,p.x-min(W*.31,490)))>1
-  if(ms-lastPaint>=1000/(active?(smooth?60:30):24)-1){draw();lastPaint=ms}
+  const interval=1000/(smooth?60:30)
+  if(ms-lastPaint>=interval-1){
+   draw()
+   lastPaint=ms-lastPaint>=interval*2?ms:lastPaint+interval
+  }
  }
  requestAnimationFrame(frame)
 }

@@ -22,9 +22,11 @@ Edit the routes in `levels.js`, scenery and platform graphics in `world.js`,
 characters and drawing helpers in `art.js`, and gameplay in `game.js`.
 Painted panoramas and sprite sheets live in `assets/`. Register new WebP
 images in the hidden image list in `index.html` so the offline build embeds them.
-In `art.js`, each heroine pose records a crop, foot pivot, and weapon grip in
-pixels on `hero.webp`. The other character crops use the `frames` table.
-If you replace a sheet, check the foot and grip positions at game scale.
+In `art.js`, `faces` maps expressions to neck pivots and masks on `hero.webp`.
+`frames` defines the pieces on `rig.webp` and `wings.webp` and the other sprite
+crops. `advanceMotion` tracks stride distance, air time and landings during
+simulation. Keep drawing independent of the frame rate so the same motion
+plays at both 60 fps (default) and 30 fps (economy mode).
 
 Run `node test.mjs` to simulate all four levels and check the new encounters
 and saved state. The test uses Node's built-in modules.

@@ -43,6 +43,46 @@ function playtest(){
  tick()
  assert(p.u<-500&&p.flutter>0&&p.jumps===0)
 
+ // Animation follows distance across different time steps, even while casting.
+ const beforeMotionTests=t
+ for(const hz of [90,120]){
+  stage(0)
+  keys.add('ArrowRight')
+  bufferAction('hit')
+  for(let i=0;i<hz/5;i++)update(1/hz)
+  assert(p.swing>0&&p.motion.run>.95)
+  assert(Math.abs(p.motion.stride-(p.x-246)/80)<1e-8)
+  const stride=p.motion.stride
+  bufferAction('jump')
+  tick(15)
+  assert(p.motion.air>.95&&p.motion.rise>.5)
+  assert.equal(p.motion.stride,stride)
+  keys.clear()
+  tick(55)
+  assert(p.motion.rise<0)
+  tick(25)
+  assert(p.floor&&p.motion.impact>.9&&p.motion.land<.18)
+  tick(25)
+  assert(p.motion.run<.01&&p.motion.air<.01)
+ }
+
+ // Swooping and rolling return to patrol without jumping across the screen.
+ for(const kind of ['bat','beetle']){
+  stage(1)
+  const foe=find(kind)
+  p.x=foe.start-145
+  p.inv=dino.cool=5
+  tick()
+  assert(foe.swoop>0||foe.charge>0)
+  for(let i=0;i<190;i++){
+   const {x,y}=foe
+   if(i===130)foe.chill=.3
+   tick()
+   assert(Math.hypot(foe.x-x,foe.y-y)<10)
+  }
+ }
+
+ t=beforeMotionTests
  // Distinct weapon magic patterns + Starlight rainbow triple shot
  stage(0)
  keys.clear()
