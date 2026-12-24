@@ -20,6 +20,12 @@ previously unlocked worlds still available. The old save is left intact.
 
 Edit the routes in `levels.js`, scenery and platform graphics in `world.js`,
 characters and drawing helpers in `art.js`, and gameplay in `game.js`.
+Painted panoramas and sprite sheets live in `assets/`. Register new WebP
+images in the hidden image list in `index.html` so the offline build embeds them.
+In `art.js`, each heroine pose records a crop, foot pivot, and weapon grip in
+pixels on `hero.webp`. The other character crops use the `frames` table.
+If you replace a sheet, check the foot and grip positions at game scale.
+
 Run `node test.mjs` to simulate all four levels and check the new encounters
 and saved state. The test uses Node's built-in modules.
 
@@ -31,7 +37,7 @@ and saved state. The test uses Node's built-in modules.
 4. Follow the deployment link in the completed run. For a project repository, the usual URL is `https://<owner>.github.io/<repository>/`.
 
 Later pushes to the default branch deploy automatically. The workflow publishes only
-`index.html`, `art.js`, `world.js`, `levels.js`, and `game.js`. The scripts use relative URLs so the game
+`index.html`, `art.js`, `world.js`, `levels.js`, `game.js`, and `assets/`. The scripts use relative URLs so the game
 works under a repository path.
 
 ## Offline copy

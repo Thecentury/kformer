@@ -34,6 +34,7 @@ jobs:
           node test.mjs
           mkdir _site
           cp index.html art.js world.js levels.js game.js _site/
+          cp -R assets _site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
