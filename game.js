@@ -709,7 +709,10 @@ function update(dt){
  if(p.x===prevX&&p.v&&ttl<0&&p.floor&&!wet&&p.x>40)tell(touch?'Прыгни! ▲':'Прыгни! Пробел',1)
  if(wet&&ttl<0)tell(touch?'Нажми ▲, чтобы выпрыгнуть':'Пробел — выпрыгнуть',1.3)
  if(wet){p.y=592;p.floor=true;p.jumps=1;p.u=0}
- if(wet!==p.wet){burst(p.x,581,20,['#e7ffff','#88faff','#ffffff'],'orb');sfx.splash();p.wet=wet}
+ if(wet!==p.wet){
+  p.splash={x:p.x,time:t}
+  burst(p.x,581,20,['#e7ffff','#88faff','#ffffff'],'orb');sfx.splash();p.wet=wet
+ }
 
  updateDino(dt)
 
@@ -1201,7 +1204,11 @@ function draw(){
    star(a.x-22*Math.sign(a.v),a.y,9,'#fffad4')
   }
  }
- for(let [x,b] of water)if(b>cam&&x<cam+W)pond(x,b)
+ let reflection
+ for(const [x,b] of water)if(b>cam&&x<cam+W){
+  reflection??=reflectScene()
+  pond(x,b,reflection)
+ }
  for(let a of dust)drawParticle(a)
  end()
  foreground(offset)

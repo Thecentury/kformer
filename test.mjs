@@ -82,6 +82,31 @@ function playtest(){
   }
  }
 
+ // Camera motion shifts the middle layer without moving the local wind
+ // or waves. The same tree keeps its index as tiles scroll off screen.
+ stage(0)
+ const sample=()=>[breeze(720),wave(720)]
+ const windAndWater=sample()
+ const tree=()=>{
+  let position
+  band(.42,1710,-156,365,(x,i)=>{if(i===1)position=x})
+  return position
+ }
+ const start=tree()
+ cam+=100
+ assert.equal(tree(),start-42)
+ assert.deepEqual(sample(),windAndWater)
+ Object.assign(p,{x:805,y:590,u:300,floor:false})
+ tick()
+ assert(p.wet&&p.splash.x===805&&p.splash.time===t)
+ const entry=p.splash
+ tick(10)
+ assert.equal(p.splash,entry)
+ assert.notDeepEqual(sample(),windAndWater)
+ bufferAction('jump')
+ tick()
+ assert(!p.wet&&p.splash.time>entry.time)
+
  t=beforeMotionTests
  // Distinct weapon magic patterns + Starlight rainbow triple shot
  stage(0)

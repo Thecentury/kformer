@@ -28,6 +28,12 @@ crops. `advanceMotion` tracks stride distance, air time and landings during
 simulation. Keep drawing independent of the frame rate so the same motion
 plays at both 60 fps (default) and 30 fps (economy mode).
 
+In `world.js`, the panorama, `midground.webp`, canopy and foreground scroll at
+different rates. Keep wind and wave phases tied to the simulation clock and
+world positions. The ponds share a reduced reflection of the current frame,
+captured after the actors and before water and interface elements. Check
+reflections at both frame rates and after resizing the canvas.
+
 Run `node test.mjs` to simulate all four levels and check the new encounters
 and saved state. The test uses Node's built-in modules.
 
